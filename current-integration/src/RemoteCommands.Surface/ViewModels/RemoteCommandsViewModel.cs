@@ -411,7 +411,7 @@ public sealed partial class RemoteCommandsViewModel : MptObservableViewModel
     {
         try
         {
-            Process.Start(new ProcessStartInfo
+            using var process = Process.Start(new ProcessStartInfo
             {
                 FileName = _settings.ExternalEditor,
                 Arguments = $"\"{_store.CommandsPath}\"",
@@ -420,7 +420,7 @@ public sealed partial class RemoteCommandsViewModel : MptObservableViewModel
         }
         catch (Exception)
         {
-            Process.Start(new ProcessStartInfo
+            using var fallbackProcess = Process.Start(new ProcessStartInfo
             {
                 FileName = _store.CommandsPath,
                 UseShellExecute = true
