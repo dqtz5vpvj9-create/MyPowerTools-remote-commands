@@ -22,7 +22,7 @@ if ([string]::IsNullOrWhiteSpace($MyPowerToolsRepoRoot)) {
 $MyPowerToolsRepoRoot = [System.IO.Path]::GetFullPath($MyPowerToolsRepoRoot)
 
 $surfaceProject = Join-Path $ToolRoot 'current-integration\src\RemoteCommands.Surface\RemoteCommands.Surface.csproj'
-$surfaceBuildOut = Join-Path $ToolRoot "current-integration\src\RemoteCommands.Surface\bin\$Configuration\net10.0"
+$surfaceBuildOut = Join-Path $ToolRoot "current-integration\src\RemoteCommands.Surface\bin\$Configuration\net8.0"
 $surfacePackOut = Join-Path $ToolRoot 'artifacts\surface'
 $sharedSuite = Join-Path $MyPowerToolsRepoRoot 'tools\remote-notifications\artifacts\package\android-tools-suite'
 $ownPackage = Join-Path $ToolRoot 'artifacts\package\android-tools-suite'
