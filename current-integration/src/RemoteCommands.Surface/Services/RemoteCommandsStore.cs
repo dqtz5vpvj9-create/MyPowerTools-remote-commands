@@ -207,8 +207,15 @@ public sealed class RemoteCommandsStore
         HistoryLoadFailed = false;
     }
 
-    private static IReadOnlyList<RemoteCommandHistoryItem> ReadHistory(string json) =>
-        JsonSerializer.Deserialize<List<RemoteCommandHistoryItem>>(json, JsonOptions) ?? [];
+    private static IReadOnlyList<RemoteCommandHistoryItem> ReadHistory(string json)
+    {
+        var items = JsonSerializer.Deserialize<List<RemoteCommandHistoryItem>>(json, JsonOptions);
+        if (items is null || items.Any(item => item is null || item.Command is null || item.Label is null ||
+            item.Host is null || item.Input1 is null || item.Input2 is null || item.Output is null ||
+            item.Timestamp is null || item.Type is null))
+            throw new JsonException("Incomplete command history.");
+        return items;
+    }
 
     private IReadOnlyList<RemoteCommandHistoryItem> ReportHistoryReadFailure(Exception exception)
     {

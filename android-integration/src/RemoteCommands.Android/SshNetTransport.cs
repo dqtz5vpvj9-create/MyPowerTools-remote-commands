@@ -183,16 +183,18 @@ internal sealed class SshNetTransport : ISshTransport
             ObjectDisposedException.ThrowIf(_disposed, this);
             cancellationToken.ThrowIfCancellationRequested();
 
-            using var sftp = new SftpClient(_client.ConnectionInfo);
+            using var sftp = new SftpClient(_client.ConnectionInfo) { OperationTimeout = _request.CommandTimeout };
+            using var upload = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            upload.CancelAfter(_request.CommandTimeout);
             sftp.HostKeyReceived += _verifier.OnHostKeyReceived;
-            await sftp.ConnectAsync(cancellationToken).ConfigureAwait(false);
+            await sftp.ConnectAsync(upload.Token).ConfigureAwait(false);
             try
             {
                 var payload = new MemoryStream(Encoding.UTF8.GetBytes(content ?? ""), writable: false);
                 await using (payload.ConfigureAwait(false))
                 {
                     // UploadFileAsync uses CreateNewOrOpen, i.e. the desktop scp overwrite behaviour.
-                    await sftp.UploadFileAsync(payload, remotePath, cancellationToken).ConfigureAwait(false);
+                    await sftp.UploadFileAsync(payload, remotePath, upload.Token).ConfigureAwait(false);
                 }
             }
             finally

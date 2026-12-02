@@ -31,6 +31,8 @@ public sealed class SshCommandExecutor
         if (!RemoteCommandsStore.IsValidHost(host))
             throw new ArgumentException("Invalid SSH host.", nameof(host));
         host = host.Trim();
+        using var execution = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        execution.CancelAfter(TimeSpan.FromMinutes(30));
         var temp1 = Path.Combine(Path.GetTempPath(), $"mpt-remote-commands-{Guid.NewGuid():N}.input1");
         var temp2 = Path.Combine(Path.GetTempPath(), $"mpt-remote-commands-{Guid.NewGuid():N}.input2");
         var file1 = Path.GetFileName(temp1);
@@ -52,7 +54,7 @@ public sealed class SshCommandExecutor
             var uploadExitCode = await _runProcess(
                 ScpExecutable,
                 [temp1, temp2, $"{host}:/tmp/"],
-                Emit, cancellationToken).ConfigureAwait(false);
+                Emit, execution.Token).ConfigureAwait(false);
             if (uploadExitCode != 0)
                 throw new IOException($"Input upload failed (exit code {uploadExitCode}).");
 
@@ -64,10 +66,14 @@ public sealed class SshCommandExecutor
                 SshExecutable,
                 [host, remoteCommand],
                 line => Emit(line),
-                cancellationToken).ConfigureAwait(false);
+                execution.Token).ConfigureAwait(false);
 
             Emit(exitCode == 0 ? "Execution complete" : "Execution failed");
             return new SshExecutionResult(exitCode, output.ToString());
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && execution.IsCancellationRequested)
+        {
+            throw new TimeoutException("Remote command exceeded the 30-minute execution limit.");
         }
         finally
         {
@@ -75,10 +81,11 @@ public sealed class SshCommandExecutor
             TryDelete(temp2);
             try
             {
+                using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 await _runProcess(
                     SshExecutable,
                     [host, $"rm -f /tmp/{file1} /tmp/{file2}"],
-                    null, CancellationToken.None).ConfigureAwait(false);
+                    null, cleanup.Token).ConfigureAwait(false);
             }
             catch (Exception)
             {
@@ -101,12 +108,18 @@ public sealed class SshCommandExecutor
             RedirectStandardError = true,
             CreateNoWindow = true
         };
+        foreach (var option in new[] { "BatchMode=yes", "ConnectTimeout=10", "ServerAliveInterval=15", "ServerAliveCountMax=2" })
+        {
+            startInfo.ArgumentList.Add("-o");
+            startInfo.ArgumentList.Add(option);
+        }
         foreach (var argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
         }
 
         using var process = new Process { StartInfo = startInfo };
+        cancellationToken.ThrowIfCancellationRequested();
         process.Start();
 
         var stdoutTask = ReadLinesAsync(process.StandardOutput, onOutput, cancellationToken);
@@ -115,7 +128,7 @@ public sealed class SshCommandExecutor
         try
         {
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
+            await Task.WhenAll(stdoutTask, stderrTask).WaitAsync(cancellationToken).ConfigureAwait(false);
             return process.ExitCode;
         }
         catch (OperationCanceledException)

@@ -75,11 +75,44 @@ public sealed class PersonalUxRemoteCommandsWorkflowTests : IDisposable
         {
             if (arguments.Count == 3) { paths = arguments.Take(2).ToArray(); cancellation.Cancel(); }
             else { Assert.False(token.IsCancellationRequested); cleaned = true; }
+            Assert.True(token.CanBeCanceled);
             return Task.FromResult(0);
         });
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => executor.RunAsync("test-host", "safe-command", "a", "b", cancellationToken: cancellation.Token));
         Assert.True(cleaned);
         Assert.All(paths!, path => Assert.False(File.Exists(path)));
+    }
+
+    [Fact]
+    public async Task Stalled_remote_cleanup_releases_successful_command()
+    {
+        var cleanupCanceled = false;
+        var executor = new SshCommandExecutor(async (_, arguments, _, token) =>
+        {
+            if (arguments.Count == 2 && arguments[1].StartsWith("rm -f"))
+            {
+                try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+                finally { cleanupCanceled = token.IsCancellationRequested; }
+            }
+            return 0;
+        });
+        var result = await executor.RunAsync("test-host", "command", "", "").WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(cleanupCanceled);
+        Assert.Equal(0, result.ExitCode);
+    }
+
+    [Theory]
+    [InlineData("[null]")]
+    [InlineData("[{}]")]
+    public async Task Invalid_history_rows_do_not_break_initialization_or_overwrite_history(string json)
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "history.json");
+        await File.WriteAllTextAsync(path, json);
+        var store = Store;
+        Assert.Empty(await store.LoadHistoryAsync());
+        Assert.True(store.HistoryLoadFailed);
+        Assert.Equal(json, await File.ReadAllTextAsync(path));
     }
 
     [AvaloniaFact]
